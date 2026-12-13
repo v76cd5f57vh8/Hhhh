@@ -1,0 +1,321 @@
+-- ============================================
+-- 🎯 智慧自瞄 + 紅綠透視 (防穿牆自瞄版)
+-- ============================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local UIS = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local Camera = Workspace.CurrentCamera
+
+-- ==================== UI 建立 ====================
+local oldGui = PlayerGui:FindFirstChild("SmartAimbotUI")
+if oldGui then oldGui:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "SmartAimbotUI"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 9999
+gui.Parent = PlayerGui
+
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 220, 0, 220)
+main.Position = UDim2.new(0.5, -110, 0.5, -110)
+main.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+main.Active = true
+main.Parent = gui
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 8)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 30)
+title.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+title.Text = "🎯 Smart Aimbot"
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.Parent = main
+Instance.new("UICorner", title).CornerRadius = UDim.new(0, 8)
+
+-- 開關
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(1, -20, 0, 35)
+toggleBtn.Position = UDim2.new(0, 10, 0, 40)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 13
+toggleBtn.Text = "Aimbot: OFF"
+toggleBtn.Parent = main
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 4)
+
+-- FOV 設定
+local fovLabel = Instance.new("TextLabel")
+fovLabel.Size = UDim2.new(0.5, -15, 0, 20)
+fovLabel.Position = UDim2.new(0, 10, 0, 85)
+fovLabel.BackgroundTransparency = 1
+fovLabel.Text = "FOV Size:"
+fovLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+fovLabel.Font = Enum.Font.Gotham
+fovLabel.TextSize = 12
+fovLabel.TextXAlignment = Enum.TextXAlignment.Left
+fovLabel.Parent = main
+
+local fovBox = Instance.new("TextBox")
+fovBox.Size = UDim2.new(0.5, -15, 0, 20)
+fovBox.Position = UDim2.new(0.5, 5, 0, 85)
+fovBox.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+fovBox.TextColor3 = Color3.fromRGB(0, 255, 150)
+fovBox.Font = Enum.Font.GothamBold
+fovBox.TextSize = 12
+fovBox.Text = "300"
+fovBox.Parent = main
+Instance.new("UICorner", fovBox).CornerRadius = UDim.new(0, 4)
+
+-- 平滑度設定
+local smoothLabel = Instance.new("TextLabel")
+smoothLabel.Size = UDim2.new(0.5, -15, 0, 20)
+smoothLabel.Position = UDim2.new(0, 10, 0, 115)
+smoothLabel.BackgroundTransparency = 1
+smoothLabel.Text = "Smoothness:"
+smoothLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+smoothLabel.Font = Enum.Font.Gotham
+smoothLabel.TextSize = 12
+smoothLabel.TextXAlignment = Enum.TextXAlignment.Left
+smoothLabel.Parent = main
+
+local smoothBox = Instance.new("TextBox")
+smoothBox.Size = UDim2.new(0.5, -15, 0, 20)
+smoothBox.Position = UDim2.new(0.5, 5, 0, 115)
+smoothBox.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+smoothBox.TextColor3 = Color3.fromRGB(0, 255, 150)
+smoothBox.Font = Enum.Font.GothamBold
+smoothBox.TextSize = 12
+smoothBox.Text = "0.2"
+smoothBox.Parent = main
+Instance.new("UICorner", smoothBox).CornerRadius = UDim.new(0, 4)
+
+-- 隊伍檢測開關
+local teamBtn = Instance.new("TextButton")
+teamBtn.Size = UDim2.new(1, -20, 0, 25)
+teamBtn.Position = UDim2.new(0, 10, 0, 145)
+teamBtn.BackgroundColor3 = Color3.fromRGB(50, 150, 80)
+teamBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+teamBtn.Font = Enum.Font.GothamBold
+teamBtn.TextSize = 12
+teamBtn.Text = "Team Check: ON"
+teamBtn.Parent = main
+Instance.new("UICorner", teamBtn).CornerRadius = UDim.new(0, 4)
+
+local hintLabel = Instance.new("TextLabel")
+hintLabel.Size = UDim2.new(1, -20, 0, 30)
+hintLabel.Position = UDim2.new(0, 10, 0, 180)
+hintLabel.BackgroundTransparency = 1
+hintLabel.Text = "Toggle Key: [Right Shift]"
+hintLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
+hintLabel.Font = Enum.Font.Gotham
+hintLabel.TextSize = 11
+hintLabel.Parent = main
+
+-- ==================== 狀態變數 ====================
+local isAimbotActive = false
+local teamCheck = true
+local fovSize = 300
+local smoothness = 0.2
+local highlights = {}
+
+-- ==================== Drawing 圓圈 (FOV) ====================
+local fovCircle = nil
+if Drawing then
+    fovCircle = Drawing.new("Circle")
+    fovCircle.Visible = true
+    fovCircle.Thickness = 1.5
+    fovCircle.NumSides = 60
+    fovCircle.Color = Color3.fromRGB(255, 255, 255)
+    fovCircle.Transparency = 0.6
+    fovCircle.Filled = false
+end
+
+-- ==================== 輔助函數 ====================
+local function isSameTeam(plr)
+    if not teamCheck then return false end
+    return plr.Team == LocalPlayer.Team and plr.Team ~= nil
+end
+
+local function getScreenCenter()
+    local vp = Camera.ViewportSize
+    return Vector2.new(vp.X / 2, vp.Y / 2)
+end
+
+-- 視角檢查 (Raycast 牆壁檢測)
+local function isVisible(targetPart)
+    local origin = Camera.CFrame.Position
+    local direction = (targetPart.Position - origin)
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    rayParams.FilterDescendantsInstances = { LocalPlayer.Character, targetPart.Parent }
+    
+    local result = Workspace:Raycast(origin, direction, rayParams)
+    if result then
+        return false -- 被牆擋住
+    end
+    return true -- 沒被擋住
+end
+
+-- 尋找最佳目標
+local function getBestTarget()
+    local center = getScreenCenter()
+    local closestDist = math.huge
+    local bestPlr = nil
+    local bestPart = nil
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Character then
+            local head = plr.Character:FindFirstChild("Head")
+            local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+            
+            if head and hum and hum.Health > 0 and not isSameTeam(plr) then
+                -- ★ 核心修復：先判斷是否被牆擋住，擋住就直接跳過！
+                if isVisible(head) then
+                    local screenPos, onScreen = Camera:WorldToViewportPoint(head.Position)
+                    
+                    if onScreen then
+                        local distToCenter = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                        
+                        if distToCenter <= fovSize then
+                            local worldDist = (Camera.CFrame.Position - head.Position).Magnitude
+                            
+                            if worldDist < closestDist then
+                                closestDist = worldDist
+                                bestPlr = plr
+                                bestPart = head
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return bestPlr, bestPart
+end
+
+-- ==================== 更新透視 (ESP) ====================
+local function updateESP()
+    for plr, hl in pairs(highlights) do
+        if not plr.Character or not plr.Character:FindFirstChild("Head") then
+            hl:Destroy()
+            highlights[plr] = nil
+        end
+    end
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Character and plr.Character:FindFirstChild("Head") then
+            local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 then
+                if not highlights[plr] then
+                    local hl = Instance.new("Highlight")
+                    hl.Name = "YYDS_ESP"
+                    hl.Parent = plr.Character
+                    highlights[plr] = hl
+                end
+
+                local hl = highlights[plr]
+                
+                if isSameTeam(plr) then
+                    hl.FillColor = Color3.fromRGB(0, 0, 255)
+                    hl.OutlineColor = Color3.fromRGB(0, 0, 255)
+                else
+                    local visible = isVisible(plr.Character.Head)
+                    if visible then
+                        hl.FillColor = Color3.fromRGB(255, 0, 0) -- 紅色
+                        hl.OutlineColor = Color3.fromRGB(255, 0, 0)
+                    else
+                        hl.FillColor = Color3.fromRGB(0, 255, 0) -- 綠色
+                        hl.OutlineColor = Color3.fromRGB(0, 255, 0)
+                    end
+                end
+                hl.FillTransparency = 0.6
+                hl.OutlineTransparency = 0
+            end
+        end
+    end
+end
+
+-- ==================== 主迴圈 ====================
+RunService.RenderStepped:Connect(function()
+    if fovCircle then
+        local vp = Camera.ViewportSize
+        fovCircle.Position = Vector2.new(vp.X / 2, vp.Y / 2)
+        fovCircle.Radius = fovSize
+        fovCircle.Color = isAimbotActive and Color3.fromRGB(0, 255, 100) or Color3.fromRGB(255, 255, 255)
+    end
+
+    updateESP()
+
+    if isAimbotActive then
+        local targetPlr, targetPart = getBestTarget()
+        if targetPlr and targetPart then
+            local targetCFrame = CFrame.lookAt(Camera.CFrame.Position, targetPart.Position)
+            Camera.CFrame = Camera.CFrame:Lerp(targetCFrame, smoothness)
+        end
+    end
+end)
+
+-- ==================== 按鈕邏輯 ====================
+local function toggleAimbot()
+    isAimbotActive = not isAimbotActive
+    if isAimbotActive then
+        toggleBtn.Text = "Aimbot: ON"
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(50, 150, 80)
+    else
+        toggleBtn.Text = "Aimbot: OFF"
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+    end
+end
+
+toggleBtn.MouseButton1Click:Connect(toggleAimbot)
+
+UIS.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        toggleAimbot()
+    end
+end)
+
+teamBtn.MouseButton1Click:Connect(function()
+    teamCheck = not teamCheck
+    if teamCheck then
+        teamBtn.Text = "Team Check: ON"
+        teamBtn.BackgroundColor3 = Color3.fromRGB(50, 150, 80)
+    else
+        teamBtn.Text = "Team Check: OFF"
+        teamBtn.BackgroundColor3 = Color3.fromRGB(150, 50, 50)
+    end
+end)
+
+fovBox:GetPropertyChangedSignal("Text"):Connect(function()
+    local val = tonumber(fovBox.Text)
+    if val then fovSize = val end
+end)
+
+smoothBox:GetPropertyChangedSignal("Text"):Connect(function()
+    local val = tonumber(smoothBox.Text)
+    if val then smoothness = val end
+end)
+
+-- ==================== 拖曳 UI ====================
+local dragging, dragStart, startPos
+title.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true; dragStart = input.Position; startPos = main.Position
+    end
+end)
+UIS.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+end)
