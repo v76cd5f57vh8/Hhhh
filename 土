@@ -1,5 +1,5 @@
 -- ============================================
--- 🎯 智慧自瞄 + 紅綠透視 (Raycast 穿透修正版)
+-- 🎯 極致智慧自瞄 + 紅綠透視 (終極鎖頭版)
 -- ============================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -72,7 +72,7 @@ fovBox.Text = "300"
 fovBox.Parent = main
 Instance.new("UICorner", fovBox).CornerRadius = UDim.new(0, 4)
 
--- 平滑度設定
+-- 平滑度設定 (已調整為 0.45)
 local smoothLabel = Instance.new("TextLabel")
 smoothLabel.Size = UDim2.new(0.5, -15, 0, 20)
 smoothLabel.Position = UDim2.new(0, 10, 0, 115)
@@ -91,7 +91,7 @@ smoothBox.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
 smoothBox.TextColor3 = Color3.fromRGB(0, 255, 150)
 smoothBox.Font = Enum.Font.GothamBold
 smoothBox.TextSize = 12
-smoothBox.Text = "0.2"
+smoothBox.Text = "0.45" -- ★ 手感最佳值
 smoothBox.Parent = main
 Instance.new("UICorner", smoothBox).CornerRadius = UDim.new(0, 4)
 
@@ -121,7 +121,7 @@ hintLabel.Parent = main
 local isAimbotActive = false
 local teamCheck = true
 local fovSize = 300
-local smoothness = 0.2
+local smoothness = 0.45 -- ★ 預設平滑度調高
 local highlights = {}
 
 -- ==================== Drawing 圓圈 (FOV) ====================
@@ -147,11 +147,10 @@ local function getScreenCenter()
     return Vector2.new(vp.X / 2, vp.Y / 2)
 end
 
--- ★ 核心修復：多重射線穿透與防相機穿模
+-- 多重射線穿透檢測 (防穿牆誤判)
 local function isVisible(targetPart)
     local char = LocalPlayer.Character
     local myHead = char and char:FindFirstChild("Head")
-    -- 如果沒有頭部，用相機位置
     local origin = myHead and myHead.Position or Camera.CFrame.Position
     
     local targetPos = targetPart.Position
@@ -159,37 +158,29 @@ local function isVisible(targetPart)
     
     local rayParams = RaycastParams.new()
     rayParams.FilterType = Enum.RaycastFilterType.Exclude
-    rayParams.IgnoreWater = true -- 忽略水
-    -- 初始過濾名單：自己、目標
+    rayParams.IgnoreWater = true
     local ignoreList = { char, targetPart.Parent }
     rayParams.FilterDescendantsInstances = ignoreList
     
     local currentOrigin = origin
     local currentDir = direction
     
-    -- 最多穿透 5 個透明/無碰撞的物件（例如玻璃、特效、帽子）
     for i = 1, 5 do
         local result = Workspace:Raycast(currentOrigin, currentDir, rayParams)
-        
-        if not result then
-            return true -- 完全沒打到東西，代表看得到！
-        end
+        if not result then return true end
         
         local hitPart = result.Instance
-        
-        -- 判斷打到的東西是不是「不該擋視線」的垃圾
+        -- 穿透隱形或無碰撞物體
         if hitPart.Transparency > 0.8 or not hitPart.CanCollide or not hitPart.CanQuery then
-            -- 把它加入忽略名單，從打中的位置繼續往後打
             table.insert(ignoreList, hitPart)
             rayParams.FilterDescendantsInstances = ignoreList
             currentOrigin = result.Position
             currentDir = (targetPos - currentOrigin)
         else
-            -- 打到實心牆壁了，確實被擋住
-            return false 
+            return false -- 被實心牆擋住
         end
     end
-    return false -- 穿透太多次，判定被擋住
+    return false
 end
 
 -- 尋找最佳目標
@@ -213,7 +204,6 @@ local function getBestTarget()
                         
                         if distToCenter <= fovSize then
                             local worldDist = (Camera.CFrame.Position - head.Position).Magnitude
-                            
                             if worldDist < closestDist then
                                 closestDist = worldDist
                                 bestPlr = plr
@@ -256,10 +246,10 @@ local function updateESP()
                 else
                     local visible = isVisible(plr.Character.Head)
                     if visible then
-                        hl.FillColor = Color3.fromRGB(255, 0, 0) -- 紅色
+                        hl.FillColor = Color3.fromRGB(255, 0, 0)
                         hl.OutlineColor = Color3.fromRGB(255, 0, 0)
                     else
-                        hl.FillColor = Color3.fromRGB(0, 255, 0) -- 綠色
+                        hl.FillColor = Color3.fromRGB(0, 255, 0)
                         hl.OutlineColor = Color3.fromRGB(0, 255, 0)
                     end
                 end
@@ -285,7 +275,17 @@ RunService.RenderStepped:Connect(function()
         local targetPlr, targetPart = getBestTarget()
         if targetPlr and targetPart then
             local targetCFrame = CFrame.lookAt(Camera.CFrame.Position, targetPart.Position)
-            Camera.CFrame = Camera.CFrame:Lerp(targetCFrame, smoothness)
+            
+            -- ★ 核心手感優化：防微距抖動硬鎖
+            local currentLook = Camera.CFrame.LookVector
+            local targetLook = (targetPart.Position - Camera.CFrame.Position).Unit
+            
+            -- 如果準心已經非常接近敵人的頭部 (點積大於 0.998 約等於 3度以內)
+            if currentLook:Dot(targetLook) > 0.998 then
+                Camera.CFrame = targetCFrame -- 直接死死咬住，防止畫面抽搐
+            else
+                Camera.CFrame = Camera.CFrame:Lerp(targetCFrame, smoothness) -- 快速平滑跟隨
+            end
         end
     end
 end)
