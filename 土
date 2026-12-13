@@ -1,5 +1,5 @@
 -- ============================================
--- 🎯 智慧自瞄 + 紅綠透視 (防穿牆自瞄版)
+-- 🎯 智慧自瞄 + 紅綠透視 (Raycast 穿透修正版)
 -- ============================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -147,19 +147,49 @@ local function getScreenCenter()
     return Vector2.new(vp.X / 2, vp.Y / 2)
 end
 
--- 視角檢查 (Raycast 牆壁檢測)
+-- ★ 核心修復：多重射線穿透與防相機穿模
 local function isVisible(targetPart)
-    local origin = Camera.CFrame.Position
-    local direction = (targetPart.Position - origin)
+    local char = LocalPlayer.Character
+    local myHead = char and char:FindFirstChild("Head")
+    -- 如果沒有頭部，用相機位置
+    local origin = myHead and myHead.Position or Camera.CFrame.Position
+    
+    local targetPos = targetPart.Position
+    local direction = targetPos - origin
+    
     local rayParams = RaycastParams.new()
     rayParams.FilterType = Enum.RaycastFilterType.Exclude
-    rayParams.FilterDescendantsInstances = { LocalPlayer.Character, targetPart.Parent }
+    rayParams.IgnoreWater = true -- 忽略水
+    -- 初始過濾名單：自己、目標
+    local ignoreList = { char, targetPart.Parent }
+    rayParams.FilterDescendantsInstances = ignoreList
     
-    local result = Workspace:Raycast(origin, direction, rayParams)
-    if result then
-        return false -- 被牆擋住
+    local currentOrigin = origin
+    local currentDir = direction
+    
+    -- 最多穿透 5 個透明/無碰撞的物件（例如玻璃、特效、帽子）
+    for i = 1, 5 do
+        local result = Workspace:Raycast(currentOrigin, currentDir, rayParams)
+        
+        if not result then
+            return true -- 完全沒打到東西，代表看得到！
+        end
+        
+        local hitPart = result.Instance
+        
+        -- 判斷打到的東西是不是「不該擋視線」的垃圾
+        if hitPart.Transparency > 0.8 or not hitPart.CanCollide or not hitPart.CanQuery then
+            -- 把它加入忽略名單，從打中的位置繼續往後打
+            table.insert(ignoreList, hitPart)
+            rayParams.FilterDescendantsInstances = ignoreList
+            currentOrigin = result.Position
+            currentDir = (targetPos - currentOrigin)
+        else
+            -- 打到實心牆壁了，確實被擋住
+            return false 
+        end
     end
-    return true -- 沒被擋住
+    return false -- 穿透太多次，判定被擋住
 end
 
 -- 尋找最佳目標
@@ -175,7 +205,6 @@ local function getBestTarget()
             local hum = plr.Character:FindFirstChildOfClass("Humanoid")
             
             if head and hum and hum.Health > 0 and not isSameTeam(plr) then
-                -- ★ 核心修復：先判斷是否被牆擋住，擋住就直接跳過！
                 if isVisible(head) then
                     local screenPos, onScreen = Camera:WorldToViewportPoint(head.Position)
                     
