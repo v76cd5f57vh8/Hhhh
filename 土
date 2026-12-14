@@ -1,5 +1,5 @@
 -- ============================================
--- 🎯 極致智慧自瞄 + 紅綠透視 + 防無敵鎖定
+-- 🎯 極致智慧自瞄 + 紅綠透視 + 防無敵 + 距離限制
 -- ============================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -20,8 +20,8 @@ gui.DisplayOrder = 9999
 gui.Parent = PlayerGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 220, 0, 220)
-main.Position = UDim2.new(0.5, -110, 0.5, -110)
+main.Size = UDim2.new(0, 220, 0, 255)
+main.Position = UDim2.new(0.5, -110, 0.5, -125)
 main.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
 main.Active = true
 main.Parent = gui
@@ -95,10 +95,33 @@ smoothBox.Text = "0.45"
 smoothBox.Parent = main
 Instance.new("UICorner", smoothBox).CornerRadius = UDim.new(0, 4)
 
+-- 最大追蹤距離設定
+local distLabel = Instance.new("TextLabel")
+distLabel.Size = UDim2.new(0.5, -15, 0, 20)
+distLabel.Position = UDim2.new(0, 10, 0, 145)
+distLabel.BackgroundTransparency = 1
+distLabel.Text = "Max Dist:"
+distLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+distLabel.Font = Enum.Font.Gotham
+distLabel.TextSize = 12
+distLabel.TextXAlignment = Enum.TextXAlignment.Left
+distLabel.Parent = main
+
+local distBox = Instance.new("TextBox")
+distBox.Size = UDim2.new(0.5, -15, 0, 20)
+distBox.Position = UDim2.new(0.5, 5, 0, 145)
+distBox.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+distBox.TextColor3 = Color3.fromRGB(0, 255, 150)
+distBox.Font = Enum.Font.GothamBold
+distBox.TextSize = 12
+distBox.Text = "2000" -- ★ 預設 2000 格
+distBox.Parent = main
+Instance.new("UICorner", distBox).CornerRadius = UDim.new(0, 4)
+
 -- 隊伍檢測開關
 local teamBtn = Instance.new("TextButton")
 teamBtn.Size = UDim2.new(1, -20, 0, 25)
-teamBtn.Position = UDim2.new(0, 10, 0, 145)
+teamBtn.Position = UDim2.new(0, 10, 0, 175)
 teamBtn.BackgroundColor3 = Color3.fromRGB(50, 150, 80)
 teamBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 teamBtn.Font = Enum.Font.GothamBold
@@ -109,7 +132,7 @@ Instance.new("UICorner", teamBtn).CornerRadius = UDim.new(0, 4)
 
 local hintLabel = Instance.new("TextLabel")
 hintLabel.Size = UDim2.new(1, -20, 0, 30)
-hintLabel.Position = UDim2.new(0, 10, 0, 180)
+hintLabel.Position = UDim2.new(0, 10, 0, 210)
 hintLabel.BackgroundTransparency = 1
 hintLabel.Text = "Toggle Key: [Right Shift]"
 hintLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
@@ -122,6 +145,7 @@ local isAimbotActive = false
 local teamCheck = true
 local fovSize = 300
 local smoothness = 0.45
+local maxDistance = 2000 -- ★ 預設 2000 格
 local highlights = {}
 
 -- ==================== Drawing 圓圈 (FOV) ====================
@@ -142,17 +166,11 @@ local function isSameTeam(plr)
     return plr.Team == LocalPlayer.Team and plr.Team ~= nil
 end
 
--- ★ 新增：出生保護/無敵檢測
 local function isSpawnProtected(plr)
     local char = plr.Character
     if not char then return true end
+    if char:FindFirstChildOfClass("ForceField") then return true end
     
-    -- 1. 檢測最常見的 ForceField (力場)
-    if char:FindFirstChildOfClass("ForceField") then
-        return true
-    end
-    
-    -- 2. 檢測遊戲自訂的無敵屬性 (防禦性編程，涵蓋多數遊戲)
     local hum = char:FindFirstChildOfClass("Humanoid")
     if hum then
         if hum:GetAttribute("Invincible") == true or 
@@ -165,7 +183,6 @@ local function isSpawnProtected(plr)
        char:GetAttribute("SpawnProtected") == true then
         return true
     end
-    
     return false
 end
 
@@ -174,7 +191,6 @@ local function getScreenCenter()
     return Vector2.new(vp.X / 2, vp.Y / 2)
 end
 
--- 多重射線穿透檢測 (防穿牆誤判)
 local function isVisible(targetPart)
     local char = LocalPlayer.Character
     local myHead = char and char:FindFirstChild("Head")
@@ -209,7 +225,6 @@ local function isVisible(targetPart)
     return false
 end
 
--- 尋找最佳目標
 local function getBestTarget()
     local center = getScreenCenter()
     local closestDist = math.huge
@@ -221,7 +236,6 @@ local function getBestTarget()
             local head = plr.Character:FindFirstChild("Head")
             local hum = plr.Character:FindFirstChildOfClass("Humanoid")
             
-            -- ★ 核心修改：加上 not isSpawnProtected(plr) 判斷，無敵時直接跳過
             if head and hum and hum.Health > 0 and not isSameTeam(plr) and not isSpawnProtected(plr) then
                 if isVisible(head) then
                     local screenPos, onScreen = Camera:WorldToViewportPoint(head.Position)
@@ -231,7 +245,8 @@ local function getBestTarget()
                         
                         if distToCenter <= fovSize then
                             local worldDist = (Camera.CFrame.Position - head.Position).Magnitude
-                            if worldDist < closestDist then
+                            
+                            if worldDist <= maxDistance and worldDist < closestDist then
                                 closestDist = worldDist
                                 bestPlr = plr
                                 bestPart = head
@@ -267,20 +282,19 @@ local function updateESP()
 
                 local hl = highlights[plr]
                 
-                -- ★ 透視顏色優先級：無敵(灰) > 隊友(藍) > 可見(紅) > 牆後(綠)
                 if isSpawnProtected(plr) then
-                    hl.FillColor = Color3.fromRGB(150, 150, 150) -- 灰色代表無敵
+                    hl.FillColor = Color3.fromRGB(150, 150, 150)
                     hl.OutlineColor = Color3.fromRGB(150, 150, 150)
                 elseif isSameTeam(plr) then
-                    hl.FillColor = Color3.fromRGB(0, 0, 255) -- 藍色代表隊友
+                    hl.FillColor = Color3.fromRGB(0, 0, 255)
                     hl.OutlineColor = Color3.fromRGB(0, 0, 255)
                 else
                     local visible = isVisible(plr.Character.Head)
                     if visible then
-                        hl.FillColor = Color3.fromRGB(255, 0, 0) -- 紅色代表可見
+                        hl.FillColor = Color3.fromRGB(255, 0, 0)
                         hl.OutlineColor = Color3.fromRGB(255, 0, 0)
                     else
-                        hl.FillColor = Color3.fromRGB(0, 255, 0) -- 綠色代表被牆擋住
+                        hl.FillColor = Color3.fromRGB(0, 255, 0)
                         hl.OutlineColor = Color3.fromRGB(0, 255, 0)
                     end
                 end
@@ -310,7 +324,6 @@ RunService.RenderStepped:Connect(function()
             local currentLook = Camera.CFrame.LookVector
             local targetLook = (targetPart.Position - Camera.CFrame.Position).Unit
             
-            -- 微距硬鎖防手震
             if currentLook:Dot(targetLook) > 0.998 then
                 Camera.CFrame = targetCFrame 
             else
@@ -354,12 +367,17 @@ end)
 
 fovBox:GetPropertyChangedSignal("Text"):Connect(function()
     local val = tonumber(fovBox.Text)
-    if val then fovSize = val end
+    if val and val > 0 then fovSize = val end
 end)
 
 smoothBox:GetPropertyChangedSignal("Text"):Connect(function()
     local val = tonumber(smoothBox.Text)
     if val then smoothness = val end
+end)
+
+distBox:GetPropertyChangedSignal("Text"):Connect(function()
+    local val = tonumber(distBox.Text)
+    if val and val > 0 then maxDistance = val end
 end)
 
 -- ==================== 拖曳 UI ====================
