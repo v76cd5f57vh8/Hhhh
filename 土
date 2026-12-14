@@ -1,5 +1,5 @@
 -- ============================================
--- 🎯 極致智慧自瞄 + 紅綠透視 (終極鎖頭版)
+-- 🎯 極致智慧自瞄 + 紅綠透視 + 防無敵鎖定
 -- ============================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -72,7 +72,7 @@ fovBox.Text = "300"
 fovBox.Parent = main
 Instance.new("UICorner", fovBox).CornerRadius = UDim.new(0, 4)
 
--- 平滑度設定 (已調整為 0.45)
+-- 平滑度設定
 local smoothLabel = Instance.new("TextLabel")
 smoothLabel.Size = UDim2.new(0.5, -15, 0, 20)
 smoothLabel.Position = UDim2.new(0, 10, 0, 115)
@@ -91,7 +91,7 @@ smoothBox.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
 smoothBox.TextColor3 = Color3.fromRGB(0, 255, 150)
 smoothBox.Font = Enum.Font.GothamBold
 smoothBox.TextSize = 12
-smoothBox.Text = "0.45" -- ★ 手感最佳值
+smoothBox.Text = "0.45"
 smoothBox.Parent = main
 Instance.new("UICorner", smoothBox).CornerRadius = UDim.new(0, 4)
 
@@ -121,7 +121,7 @@ hintLabel.Parent = main
 local isAimbotActive = false
 local teamCheck = true
 local fovSize = 300
-local smoothness = 0.45 -- ★ 預設平滑度調高
+local smoothness = 0.45
 local highlights = {}
 
 -- ==================== Drawing 圓圈 (FOV) ====================
@@ -140,6 +140,33 @@ end
 local function isSameTeam(plr)
     if not teamCheck then return false end
     return plr.Team == LocalPlayer.Team and plr.Team ~= nil
+end
+
+-- ★ 新增：出生保護/無敵檢測
+local function isSpawnProtected(plr)
+    local char = plr.Character
+    if not char then return true end
+    
+    -- 1. 檢測最常見的 ForceField (力場)
+    if char:FindFirstChildOfClass("ForceField") then
+        return true
+    end
+    
+    -- 2. 檢測遊戲自訂的無敵屬性 (防禦性編程，涵蓋多數遊戲)
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        if hum:GetAttribute("Invincible") == true or 
+           hum:GetAttribute("GodMode") == true or 
+           hum:GetAttribute("SpawnProtected") == true then
+            return true
+        end
+    end
+    if char:GetAttribute("Invincible") == true or 
+       char:GetAttribute("SpawnProtected") == true then
+        return true
+    end
+    
+    return false
 end
 
 local function getScreenCenter()
@@ -170,14 +197,13 @@ local function isVisible(targetPart)
         if not result then return true end
         
         local hitPart = result.Instance
-        -- 穿透隱形或無碰撞物體
         if hitPart.Transparency > 0.8 or not hitPart.CanCollide or not hitPart.CanQuery then
             table.insert(ignoreList, hitPart)
             rayParams.FilterDescendantsInstances = ignoreList
             currentOrigin = result.Position
             currentDir = (targetPos - currentOrigin)
         else
-            return false -- 被實心牆擋住
+            return false
         end
     end
     return false
@@ -195,7 +221,8 @@ local function getBestTarget()
             local head = plr.Character:FindFirstChild("Head")
             local hum = plr.Character:FindFirstChildOfClass("Humanoid")
             
-            if head and hum and hum.Health > 0 and not isSameTeam(plr) then
+            -- ★ 核心修改：加上 not isSpawnProtected(plr) 判斷，無敵時直接跳過
+            if head and hum and hum.Health > 0 and not isSameTeam(plr) and not isSpawnProtected(plr) then
                 if isVisible(head) then
                     local screenPos, onScreen = Camera:WorldToViewportPoint(head.Position)
                     
@@ -240,16 +267,20 @@ local function updateESP()
 
                 local hl = highlights[plr]
                 
-                if isSameTeam(plr) then
-                    hl.FillColor = Color3.fromRGB(0, 0, 255)
+                -- ★ 透視顏色優先級：無敵(灰) > 隊友(藍) > 可見(紅) > 牆後(綠)
+                if isSpawnProtected(plr) then
+                    hl.FillColor = Color3.fromRGB(150, 150, 150) -- 灰色代表無敵
+                    hl.OutlineColor = Color3.fromRGB(150, 150, 150)
+                elseif isSameTeam(plr) then
+                    hl.FillColor = Color3.fromRGB(0, 0, 255) -- 藍色代表隊友
                     hl.OutlineColor = Color3.fromRGB(0, 0, 255)
                 else
                     local visible = isVisible(plr.Character.Head)
                     if visible then
-                        hl.FillColor = Color3.fromRGB(255, 0, 0)
+                        hl.FillColor = Color3.fromRGB(255, 0, 0) -- 紅色代表可見
                         hl.OutlineColor = Color3.fromRGB(255, 0, 0)
                     else
-                        hl.FillColor = Color3.fromRGB(0, 255, 0)
+                        hl.FillColor = Color3.fromRGB(0, 255, 0) -- 綠色代表被牆擋住
                         hl.OutlineColor = Color3.fromRGB(0, 255, 0)
                     end
                 end
@@ -276,15 +307,14 @@ RunService.RenderStepped:Connect(function()
         if targetPlr and targetPart then
             local targetCFrame = CFrame.lookAt(Camera.CFrame.Position, targetPart.Position)
             
-            -- ★ 核心手感優化：防微距抖動硬鎖
             local currentLook = Camera.CFrame.LookVector
             local targetLook = (targetPart.Position - Camera.CFrame.Position).Unit
             
-            -- 如果準心已經非常接近敵人的頭部 (點積大於 0.998 約等於 3度以內)
+            -- 微距硬鎖防手震
             if currentLook:Dot(targetLook) > 0.998 then
-                Camera.CFrame = targetCFrame -- 直接死死咬住，防止畫面抽搐
+                Camera.CFrame = targetCFrame 
             else
-                Camera.CFrame = Camera.CFrame:Lerp(targetCFrame, smoothness) -- 快速平滑跟隨
+                Camera.CFrame = Camera.CFrame:Lerp(targetCFrame, smoothness) 
             end
         end
     end
